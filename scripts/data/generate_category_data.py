@@ -68,6 +68,8 @@ log_handler.addHandler(stream_handler)
 OUTPUT_DIR = os.path.join(os.getcwd(), "outputdata")
 SHARDS_DIR = os.path.join(OUTPUT_DIR, "_shards")
 COMPARE_IGNORE = {"etag_releases", "etag_repository", "last_fetched"}
+# Metadata that changes on every refresh and doesn't affect what clients install.
+GATE_IGNORE = COMPARE_IGNORE | {"downloads", "last_updated", "open_issues", "stargazers_count"}
 
 # Directory with the published data and hacs/default lists fetched by the
 # fetch-stored-data job.
@@ -595,6 +597,7 @@ class AdjustedHacs(HacsBase):
     ) -> dict[str, Any]:
         """Summarize data."""
         changed = 0
+        significant_changed = 0
         refreshed = 0
         expired = datetime.now(UTC).timestamp() - REPOSITORY_REFRESH_INTERVAL.total_seconds()
 
@@ -608,6 +611,15 @@ class AdjustedHacs(HacsBase):
                 ignore=COMPARE_IGNORE,
             ):
                 changed += 1
+                # Clients install the release, so its commit is metadata too
+                if not dicts_are_equal(
+                    a=repo_data,
+                    b=current_data.get(repo_id, {}),
+                    ignore=GATE_IGNORE | {"last_commit"}
+                    if repo_data.get("last_version")
+                    else GATE_IGNORE,
+                ):
+                    significant_changed += 1
             # Unpublished, these make the next run refresh again or skip a failed repository
             if (previous := current_data.get(repo_id)) is not None and (
                 previous.get("last_fetched") is None
@@ -635,6 +647,7 @@ class AdjustedHacs(HacsBase):
             }
 
         summary = {
+            "added": len(updated_data.keys() - current_data.keys()),
             "changed_pct": round((changed / new_count) * 100) if new_count else 0,
             "changed": changed,
             "current_count": current_count,
@@ -642,6 +655,11 @@ class AdjustedHacs(HacsBase):
             "new_count": new_count,
             "rate_limit": await _rate_limit(),
             "refreshed": refreshed,
+            "removed": len(current_data.keys() - updated_data.keys()),
+            "significant_changed_pct": round((significant_changed / new_count) * 100)
+            if new_count
+            else 0,
+            "significant_changed": significant_changed,
         }
 
         jsonprint(summary)

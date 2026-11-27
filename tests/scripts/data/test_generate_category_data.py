@@ -564,6 +564,58 @@ async def test_summarize_data_without_updated_data():
     assert summary["changed_pct"] == 0
     assert summary["new_count"] == 0
     assert summary["diff"] == 1
+    assert summary["added"] == 0
+    assert summary["removed"] == 1
+    assert summary["significant_changed_pct"] == 0
+
+
+async def test_summarize_data_counts_significant_changes():
+    """Test that the gate values ignore metadata churn and split additions from removals."""
+    rate_limit = MagicMock()
+    for resource in (rate_limit.data.resources.core, rate_limit.data.resources.graphql):
+        resource.used, resource.limit, resource.reset = 0, 5000, 0
+    hacs = MagicMock(async_github_api_method=AsyncMock(return_value=rate_limit))
+    release = {"full_name": "a/release", "last_version": "1.0.0", "last_commit": "aaa"}
+    commit = {"full_name": "a/commit", "last_commit": "aaa"}
+    metadata = {
+        "full_name": "a/metadata",
+        "last_version": "1.0.0",
+        "downloads": 1,
+        "last_updated": "2026-01-01T00:00:00Z",
+        "open_issues": 1,
+        "stargazers_count": 1,
+    }
+
+    summary = await AdjustedHacs.summarize_data(
+        hacs,
+        {
+            "metadata": metadata,
+            "release_commit": release,
+            "release_version": release,
+            "commit": commit,
+            "removed": {"full_name": "a/removed"},
+        },
+        {
+            "metadata": {
+                **metadata,
+                "downloads": 2,
+                "last_updated": "2026-02-01T00:00:00Z",
+                "open_issues": 2,
+                "stargazers_count": 2,
+            },
+            "release_commit": {**release, "last_commit": "bbb"},
+            "release_version": {**release, "last_version": "1.1.0"},
+            "commit": {**commit, "last_commit": "bbb"},
+            "added": {"full_name": "a/added"},
+        },
+    )
+
+    assert summary["diff"] == 0
+    assert summary["added"] == 1
+    assert summary["removed"] == 1
+    assert summary["changed"] == 5
+    assert summary["significant_changed"] == 3
+    assert summary["significant_changed_pct"] == 60
 
 
 async def test_summarize_data_counts_refreshes():

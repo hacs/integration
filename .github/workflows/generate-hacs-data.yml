@@ -315,6 +315,7 @@ jobs:
         env:
           HACS_CHANGED_PCT_TARGET: ${{ vars.HACS_CHANGED_PCT_TARGET }}
           HACS_DIFF_TARGET: ${{ vars.HACS_DIFF_TARGET }}
+          HACS_ADDED_TARGET: ${{ vars.HACS_ADDED_TARGET }}
           CATEGORIES: ${{ needs.generate-matrix.outputs.categories }}
         with:
           script: |
@@ -323,8 +324,11 @@ jobs:
             const changedCategories = [];
             const environments = {};
             const diffTarget = Number(process.env.HACS_DIFF_TARGET || 1)
+            // New repositories come from the reviewed hacs/default lists
+            const addedTarget = Number(process.env.HACS_ADDED_TARGET || 200)
 
             core.info(`[global] diffTarget: ${diffTarget}`);
+            core.info(`[global] addedTarget: ${addedTarget}`);
 
             // Only consider the expected category directories that produced a
             // summary -- ignores the stored-data artifact and any category
@@ -370,13 +374,18 @@ jobs:
                 changedCategories.push(directory)
               }
 
-              if (parsed.changed_pct >= changedPctTarget) {
-                core.warning(`${directory} changed ${parsed.changed_pct}%!`)
+              if (parsed.significant_changed_pct >= changedPctTarget) {
+                core.warning(`${directory} changed ${parsed.significant_changed_pct}%!`)
                 environments[directory] = `publish-${directory}-verify`;
               }
 
-              if (parsed.diff >= diffTarget) {
-                core.warning(`${directory} changed ${parsed.diff}!`)
+              if (parsed.removed >= diffTarget) {
+                core.warning(`${directory} removed ${parsed.removed}!`)
+                environments[directory] = `publish-${directory}-verify`;
+              }
+
+              if (parsed.added >= addedTarget) {
+                core.warning(`${directory} added ${parsed.added}!`)
                 environments[directory] = `publish-${directory}-verify`;
               }
 

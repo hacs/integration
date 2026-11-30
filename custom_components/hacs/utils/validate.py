@@ -141,6 +141,11 @@ INTEGRATION_MANIFEST_CATEGORIES_SCHEMA = vol.Schema(
     extra=vol.ALLOW_EXTRA,
 )
 
+INTEGRATION_MANIFEST_CONNECTIVITY_SCHEMA = vol.Schema(
+    {vol.Optional("connectivity"): _integration_connectivity_validator},
+    extra=vol.ALLOW_EXTRA,
+)
+
 
 def validate_repo_data(schema: dict[str, Any], extra: int) -> Callable[[Any], Any]:
     """Return a validator for repo data.

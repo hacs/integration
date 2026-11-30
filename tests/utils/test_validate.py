@@ -16,6 +16,7 @@ from custom_components.hacs.utils.validate import (
     VALIDATE_GENERATED_V2_REMOVED_REPO_SCHEMA,
     VALIDATE_GENERATED_V2_REPO_DATA,
     filter_integration_categories,
+    filter_integration_connectivity,
 )
 
 from tests.common import fixture
@@ -631,6 +632,43 @@ def without(d: dict, key: str) -> dict:
             does_not_raise(),
             pytest.raises(Invalid),
         ),
+        # Connectivity
+        (
+            ["integration"],
+            GOOD_INTEGRATION_DATA | {"connectivity": ["zigbee", "cloud", "bluetooth", "mqtt"]},
+            does_not_raise(),
+            does_not_raise(),
+        ),
+        (
+            ["appdaemon", "plugin", "python_script", "template", "theme"],
+            GOOD_COMMON_DATA | {"connectivity": ["zigbee"]},
+            does_not_raise(),
+            pytest.raises(Invalid),
+        ),
+        (
+            ["integration"],
+            GOOD_INTEGRATION_DATA | {"connectivity": []},
+            does_not_raise(),
+            pytest.raises(Invalid),
+        ),
+        (
+            ["integration"],
+            GOOD_INTEGRATION_DATA | {"connectivity": "zigbee"},
+            does_not_raise(),
+            pytest.raises(Invalid),
+        ),
+        (
+            ["integration"],
+            GOOD_INTEGRATION_DATA | {"connectivity": ["zigbee", "unknown"]},
+            does_not_raise(),
+            pytest.raises(Invalid),
+        ),
+        (
+            ["integration"],
+            GOOD_INTEGRATION_DATA | {"connectivity": ["zigbee", "zigbee"]},
+            does_not_raise(),
+            pytest.raises(Invalid),
+        ),
     ],
 )
 def test_repo_data_json_schema_bad_data(
@@ -677,6 +715,39 @@ def test_integration_categories_report_all_invalid_values(categories: list[str],
 def test_filter_integration_categories(values, expected: list[str]):
     """Test filtering integration categories."""
     assert filter_integration_categories(values) == expected
+
+
+@pytest.mark.parametrize(
+    ("connectivity", "message"),
+    [
+        (["foo", "zigbee", "bar", "foo"], "Unknown connectivity: 'foo', 'bar'."),
+        (["zigbee", "cloud", "zigbee", "cloud"], "Duplicate connectivity: 'zigbee', 'cloud'."),
+    ],
+)
+def test_integration_connectivity_report_all_invalid_values(connectivity: list[str], message: str):
+    """Test that every unknown or duplicate connectivity is reported."""
+    with pytest.raises(Invalid, match=re.escape(message)):
+        VALIDATE_GENERATED_V2_REPO_DATA["integration"](
+            {"test_repo": GOOD_INTEGRATION_DATA | {"connectivity": connectivity}}
+        )
+
+
+@pytest.mark.parametrize(
+    ("values", "expected"),
+    [
+        (["zigbee", "cloud"], ["zigbee", "cloud"]),
+        (["unknown", "zigbee"], ["zigbee"]),
+        (["zigbee", "zigbee"], ["zigbee"]),
+        (["zigbee", 1, None, {"a": "b"}], ["zigbee"]),
+        (["zigbee", "cloud", "bluetooth", "mqtt"], ["zigbee", "cloud", "bluetooth", "mqtt"]),
+        ([], []),
+        (None, []),
+        ("zigbee", []),
+    ],
+)
+def test_filter_integration_connectivity(values, expected: list[str]):
+    """Test filtering integration connectivity."""
+    assert filter_integration_connectivity(values) == expected
 
 
 @pytest.mark.parametrize(

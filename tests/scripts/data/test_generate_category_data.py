@@ -805,6 +805,53 @@ async def test_register_base_data_restores_categories_for_renamed_repository(
 
 
 @pytest.mark.parametrize(
+    ("connectivity", "expected"),
+    [
+        (["zigbee", "unknown", "zigbee", "cloud"], ["zigbee", "cloud"]),
+        (["unknown"], None),
+        ([], None),
+        (None, None),
+    ],
+)
+async def test_store_repository_data_connectivity(
+    repository_integration, connectivity: list[str] | None, expected: list[str] | None
+):
+    """Test that only valid connectivity is exported, and the key is left out otherwise."""
+    repository_integration.integration_manifest = {"connectivity": connectivity}
+    data = AdjustedHacsData(hacs=repository_integration.hacs)
+
+    data.async_store_repository_data(repository_integration)
+
+    assert data.content[str(repository_integration.data.id)].get("connectivity") == expected
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        {"connectivity": ["zigbee"]},
+        {"categories": ["energy"], "connectivity": ["zigbee", "cloud"]},
+    ],
+)
+async def test_register_base_data_restores_connectivity(
+    hacs, repository_integration, stored: dict[str, list[str]]
+):
+    """Test that stored connectivity survives a run where the manifest is not fetched."""
+    hacs.repositories.register(repository_integration)
+    data = AdjustedHacsData(hacs=hacs)
+
+    await data.register_base_data(
+        "integration",
+        {
+            str(repository_integration.data.id): stored
+            | {"full_name": repository_integration.data.full_name}
+        },
+        [],
+    )
+
+    assert repository_integration.integration_manifest == stored
+
+
+@pytest.mark.parametrize(
     ("stored", "fetched", "updated", "expected"),
     [
         # Gaining categories
@@ -1170,6 +1217,36 @@ async def test_generate_category_data_exports_categories(
     assert [entry.get("categories") for entry in data.values()] == [
         ["energy", "energy.ev_charging"]
     ]
+
+
+async def test_generate_category_data_exports_connectivity(
+    hass: HomeAssistant,
+    response_mocker: ResponseMocker,
+):
+    """Test that only valid connectivity from the manifest is exported."""
+    manifest = {
+        "domain": "example",
+        "name": "Example",
+        "connectivity": ["zigbee", "unknown", "zigbee", "cloud"],
+    }
+    response_mocker.add(
+        "https://data-v2.hacs.xyz/integration/data.json",
+        MockedResponse(content={}),
+    )
+    response_mocker.add(
+        "https://api.github.com/repos/hacs-test-org/integration-basic/contents/custom_components/example/manifest.json",
+        MockedResponse(
+            content={"content": base64.b64encode(json.dumps(manifest).encode()).decode()},
+            headers=BASE_HEADERS,
+        ),
+    )
+
+    await generate_category_data("integration", "hacs-test-org/integration-basic")
+
+    with open(f"{OUTPUT_DIR}/integration/data.json", encoding="utf-8") as file:
+        data = json.loads(file.read())
+
+    assert [entry.get("connectivity") for entry in data.values()] == [["zigbee", "cloud"]]
 
 
 @pytest.mark.parametrize("category_test_data", category_test_data_parametrized(categories=["integration"]))

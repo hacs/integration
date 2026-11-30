@@ -12,6 +12,7 @@ import voluptuous as vol
 
 from ..const import LOCALE
 from .integration_categories import INTEGRATION_CATEGORIES
+from .integration_connectivity import INTEGRATION_CONNECTIVITY
 
 
 @dataclass
@@ -73,6 +74,38 @@ def filter_integration_categories(values: Any) -> list[str]:
             value for value in values if isinstance(value, str) and value in INTEGRATION_CATEGORIES
         )
     )[:3]
+
+
+def _integration_connectivity_validator(values) -> list[str]:
+    """Custom integration connectivity validator."""
+    if not isinstance(values, list) or not all(isinstance(value, str) for value in values):
+        raise vol.Invalid(f"Value '{values}' is not a list of strings.")
+    if not values:
+        raise vol.Invalid("Expected at least one connectivity.")
+
+    if unknown := [
+        value for value in dict.fromkeys(values) if value not in INTEGRATION_CONNECTIVITY
+    ]:
+        raise vol.Invalid(f"Unknown connectivity: {', '.join(f"'{value}'" for value in unknown)}.")
+    if duplicates := [value for value in dict.fromkeys(values) if values.count(value) > 1]:
+        raise vol.Invalid(
+            f"Duplicate connectivity: {', '.join(f"'{value}'" for value in duplicates)}."
+        )
+
+    return values
+
+
+def filter_integration_connectivity(values: Any) -> list[str]:
+    """Return the unique known connectivity."""
+    if not isinstance(values, list):
+        return []
+    return list(
+        dict.fromkeys(
+            value
+            for value in values
+            if isinstance(value, str) and value in INTEGRATION_CONNECTIVITY
+        )
+    )
 
 
 HACS_MANIFEST_JSON_SCHEMA = vol.Schema(
@@ -194,6 +227,7 @@ VALIDATE_GENERATED_V2_REPO_DATA = {
         "integration": {
             **V2_INTEGRATION_DATA_JSON_SCHEMA,
             vol.Optional("categories"): _integration_categories_validator,
+            vol.Optional("connectivity"): _integration_connectivity_validator,
         },
     }.items()
 }

@@ -48,6 +48,7 @@ from custom_components.hacs.utils.queue_manager import QueueManager
 from custom_components.hacs.utils.validate import (
     VALIDATE_GENERATED_V2_REPO_DATA,
     filter_integration_categories,
+    filter_integration_connectivity,
 )
 
 from .common import expand_and_humanize_error, print_error_and_exit
@@ -232,12 +233,18 @@ class AdjustedHacsData(HacsData):
                 )
                 continue
             self.async_restore_repository(entry, repo_data)
-            # Keeps the categories when the repository is not modified
-            if (categories := repo_data.get("categories")) and (
+            # Keeps the categories and connectivity when the repository is not modified
+            if (
+                manifest := {
+                    key: repo_data[key]
+                    for key in ("categories", "connectivity")
+                    if repo_data.get(key)
+                }
+            ) and (
                 repository := self.hacs.repositories.get_by_full_name(repo_data["full_name"])
                 or self.hacs.repositories.get_by_id(entry)
             ):
-                repository.integration_manifest = {"categories": categories}
+                repository.integration_manifest = manifest
 
     @callback
     def async_store_repository_data(self, repository: HacsRepository) -> dict:
@@ -255,6 +262,11 @@ class AdjustedHacsData(HacsData):
             repository.integration_manifest.get("categories")
         ):
             data["categories"] = categories
+
+        if connectivity := filter_integration_connectivity(
+            repository.integration_manifest.get("connectivity")
+        ):
+            data["connectivity"] = connectivity
 
         data["last_fetched"] = (
             repository.data.last_fetched.timestamp()

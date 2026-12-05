@@ -10,6 +10,7 @@ import gzip
 import math
 import os
 import pathlib
+import re
 import shutil
 from typing import TYPE_CHECKING, Any
 
@@ -682,7 +683,9 @@ class HacsBase:
             return None
 
         if not keep_url and "tags/" in url:
-            url = url.replace("tags/", "")
+            # Tag refs are stored as "tags/<tag>". Drop that prefix from the ref
+            # segment only, so a branch whose name ends in "tags" is left alone.
+            url = re.sub(r"^(https://raw\.githubusercontent\.com/[^/]+/[^/]+/)tags/", r"\1", url)
 
         self.log.debug("Trying to download %s", url)
         attempt_count = 0

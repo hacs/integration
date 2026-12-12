@@ -5,11 +5,12 @@ import pytest
 from custom_components.hacs.base import HacsBase
 from custom_components.hacs.repositories.base import HacsRepository
 
-from tests.common import ResponseMocker, client_session_proxy
+from tests.common import MockedResponse, ResponseMocker, client_session_proxy
 
 
 @pytest.mark.parametrize("version,expected", [
     ("1.0.0", {"name": "Integration basic 1.0.0"}),
+    ("tags/1.0.0", {"name": "Integration basic 1.0.0"}),
     ("99.99.99", None),
 ])
 async def test_get_hacs_json_raw(
@@ -28,6 +29,25 @@ async def test_get_hacs_json_raw(
         assert manifest["name"] == expected["name"]
     else:
         assert manifest is None
+
+
+async def test_get_hacs_json_raw_branch_name_ending_in_tags(
+    hacs: HacsBase,
+    response_mocker: ResponseMocker,
+):
+    """A branch name ending in "tags" must not lose that part of the URL."""
+    repository = HacsRepository(hacs=hacs)
+    repository.data.full_name = "hacs-test-org/integration-basic"
+    response_mocker.add(
+        "https://raw.githubusercontent.com/hacs-test-org/integration-basic/"
+        "refs/heads/fix/some-tags/hacs.json",
+        MockedResponse(content='{"name": "Integration basic branch"}'),
+    )
+
+    manifest = await repository.get_hacs_json_raw(version="refs/heads/fix/some-tags")
+
+    assert manifest is not None
+    assert manifest["name"] == "Integration basic branch"
 
 
 async def test_get_hacs_json_raw_with_exception(hacs: HacsBase):

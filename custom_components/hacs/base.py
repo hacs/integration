@@ -10,6 +10,7 @@ import gzip
 import math
 import os
 import pathlib
+import re
 import shutil
 from typing import TYPE_CHECKING, Any
 
@@ -71,6 +72,14 @@ if TYPE_CHECKING:
     from .repositories.base import HacsRepository
     from .utils.data import HacsData
     from .validate.manager import ValidationManager
+
+# Tag refs are stored as "tags/<tag>". Only strip that prefix from the ref position
+# of a GitHub URL; a branch name or file path containing "tags/" must be requested
+# verbatim (see https://github.com/hacs/integration/issues/5704).
+_TAG_REF_PREFIX = re.compile(
+    r"^(https://raw\.githubusercontent\.com/[^/]+/[^/]+/"
+    r"|https://github\.com/[^/]+/[^/]+/releases/download/)tags/"
+)
 
 
 @dataclass
@@ -682,7 +691,7 @@ class HacsBase:
             return None
 
         if not keep_url and "tags/" in url:
-            url = url.replace("tags/", "")
+            url = _TAG_REF_PREFIX.sub(r"\1", url)
 
         self.log.debug("Trying to download %s", url)
         attempt_count = 0

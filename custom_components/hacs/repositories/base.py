@@ -309,6 +309,7 @@ class HacsRepository:
         self.force_branch = False
         self.integration_manifest = {}
         self.repository_manifest = HacsManifest.from_dict({})
+        self._validation_hacs_json: tuple[str, str] | None = None
         self.validate = Validate()
         self.releases = RepositoryReleases()
         self.pending_restart = False
@@ -709,16 +710,23 @@ class HacsRepository:
 
     async def async_get_hacs_json(self, ref: str = None) -> dict[str, Any] | None:
         """Get the content of the hacs.json file."""
+        self._validation_hacs_json = None
+        ref = ref or self.version_to_download()
         try:
             response = await self.hacs.async_github_api_method(
                 method=self.hacs.githubapi.repos.contents.get,
                 raise_exception=False,
                 repository=self.data.full_name,
                 path=RepositoryFile.HACS_JSON,
-                **{"params": {"ref": ref or self.version_to_download()}},
+                params={"ref": ref},
             )
             if response:
-                return json_loads(decode_content(response.data.content))
+                content = decode_content(response.data.content)
+                if self.hacs.system.action:
+                    # Validate the original JSON before HacsManifest filters unknown keys.
+                    self._validation_hacs_json = (ref, content)
+                manifest = json_loads(content)
+                return manifest if isinstance(manifest, dict) else None
         # lgtm [py/catch-base-exception] pylint: disable=broad-except
         except BaseException:
             pass
@@ -1386,13 +1394,22 @@ class HacsRepository:
         **kwargs,
     ) -> dict[str, Any] | None:
         """Get the hacs.json file of the repository."""
+        result = await self.async_get_hacs_json_content(version)
+        return json_loads(result) if result else None
+
+    async def async_get_hacs_json_content(self, version: str) -> str | bytes | None:
+        """Reuse the original hacs.json for this ref or download it if unavailable."""
+        if self._validation_hacs_json is not None:
+            ref, content = self._validation_hacs_json
+            if ref == version:
+                return content
+
         self.logger.debug("%s Getting hacs.json for version=%s", self.string, version)
-        result = await self.hacs.async_download_file(
+        return await self.hacs.async_download_file(
             f"https://raw.githubusercontent.com/{self.data.full_name}/{version}/hacs.json",
             nolog=True,
             handle_rate_limit=True,
         )
-        return json_loads(result) if result else None
 
     def _find_target_asset(
         self,
